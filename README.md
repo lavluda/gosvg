@@ -88,10 +88,11 @@ access to files or to the network.
 
 ## Exactness
 
-The number of bands does not change the picture, and a crop has the same pixels as the
-whole picture. Both are byte for byte equal in the tests, also for curves, thin
-lines, dashes, text and filters. The test `go test -run Bands` checks this on random SVG
-files, and with `RESVG` set to the resvg program it checks the picture against it.
+The number of bands and the processor (amd64 or arm64) do not change the picture,
+and a crop has the same pixels as the whole picture. All are byte for byte equal in
+the tests, also for curves, thin lines, dashes, text and filters. The test `go test
+-run Bands` checks this on random SVG files, and with `RESVG` set to the resvg
+program it checks the picture against it.
 
 In the tests, the picture differs from the one of the resvg program by at most 1 of 255
 (rounding), and by at most 4 in JPEG and WebP images.

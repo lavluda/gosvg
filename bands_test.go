@@ -2,14 +2,18 @@ package gosvg
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,6 +41,7 @@ var bandShapes = map[string]string{
 	"dash square": `<circle cx="100" cy="100" r="12" fill="none" stroke="red" stroke-width="40" stroke-linecap="square" stroke-dasharray="7 3"/>`,
 	"dash round":  `<path d="M74.17 45.78L27.87 185.45L68.09 6.77C14 113.43 190.75 189.97 13.33 137" fill="none" stroke="red" stroke-width="21.91" stroke-linecap="round" stroke-dasharray="7 3"/>`,
 	"dash text":   `<text x="50" y="115.33" font-size="53" fill="none" stroke="blue" stroke-width="30" stroke-linecap="square" stroke-dasharray="7 3">Agj</text>`,
+	"offset":      `<filter id="a" x="-2" y="-2" width="5" height="5"><feOffset dy="-40"/></filter><rect x="80" y="80" width="40" height="40" fill="red" filter="url(#a)"/>`,
 	"crisp":       `<path d="M10 3L190 197C0 90 200 80 7 9" fill="none" stroke="red" stroke-width="0.4" shape-rendering="crispEdges"/>`,
 	"hard stop":   `<radialGradient id="a"><stop offset="0.5" stop-color="red"/><stop offset="0.5" stop-color="blue"/></radialGradient><circle cx="99.3" cy="98.1" r="90" fill="url(#a)"/>`,
 	"nested blur": `<filter id="a" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="9"/></filter><g transform="rotate(20 100 100)" filter="url(#a)"><path d="M60 90H140" stroke="red" stroke-width="30" transform="rotate(50 100 100)" filter="url(#a)"/></g>`,
@@ -50,7 +55,7 @@ func randomPicture(r *rand.Rand) string {
 	pick := func(s ...string) string { return s[r.IntN(len(s))] }
 	// Half of the numbers are whole: edges on a pixel border are a special case.
 	n := func(from, to float64) string {
-		v := from + r.Float64()*(to-from)
+		v := from + float64(r.Float64()*(to-from)) // float64: without a fused multiply-add, which only some processors have
 		if r.IntN(2) == 0 {
 			return fmt.Sprint(int(v))
 		}
@@ -62,7 +67,8 @@ func randomPicture(r *rand.Rand) string {
 	fmt.Fprintf(&b, `<radialGradient id="r"><stop offset="0.6" stop-color="red"/><stop offset="0.6" stop-color="blue"/></radialGradient>`)
 	fmt.Fprintf(&b, `<pattern id="p" width="%s" height="7" patternUnits="userSpaceOnUse"><path d="M0 3L9 5" stroke="green"/></pattern>`, n(5, 20))
 	fmt.Fprintf(&b, `<filter id="f" x="-2" y="-2" width="5" height="5"><feGaussianBlur stdDeviation="%s"/></filter>`, n(1, 25))
-	fmt.Fprintf(&b, `<filter id="s" x="-2" y="-2" width="5" height="5"><feDropShadow dx="%s" dy="%s" stdDeviation="%s"/></filter>`, n(-20, 20), n(-40, 40), n(1, 8))
+	fmt.Fprintf(&b, `<filter id="s" x="-2" y="-2" width="5" height="5"><feDropShadow %s %s stdDeviation="%s"/></filter>`,
+		pick("", `dx="`+n(-20, 20)+`"`), pick("", `dy="`+n(-40, 40)+`"`), n(1, 8))
 	fmt.Fprintf(&b, `<clipPath id="c"><circle cx="%s" cy="%s" r="%s"/></clipPath>`, n(0, 200), n(0, 200), n(20, 110))
 	fmt.Fprintf(&b, `<mask id="k"><path d="M%sQ%s %sz" fill="url(#g)" stroke="#fff" stroke-width="9"/></mask>`, at(), at(), at())
 	fmt.Fprintf(&b, `<marker id="m" orient="auto" overflow="visible" markerWidth="4" markerHeight="4"><path d="M0 -%s L%s 0L0 3z" fill="green"/></marker>`, n(1, 6), n(1, 9))
@@ -193,6 +199,23 @@ func TestBandsOfTiles(t *testing.T) {
 		<path d="M0 0H20V200z" fill="blue" opacity="0.4" clip-path="url(#c)"/>`)
 	if n, most := compare(render(t, bands, svg, Picture{Scale: 45}), render(t, one, svg, Picture{Scale: 45})); n > 0 {
 		t.Errorf("%d pixels differ, at most by %d", n, most)
+	}
+}
+
+// The hash is the same for each processor. A new engine or a new generator can change it: then check the pictures with RESVG
+// and take the hash that both CI jobs print.
+func TestSameBytesOnEachProcessor(t *testing.T) {
+	one, _ := bandRenderers(t)
+	h := sha256.New()
+	names := slices.Sorted(maps.Keys(bandShapes))
+	for _, name := range names {
+		h.Write(render(t, one, svgOf(200, 200, bandShapes[name]), Picture{}).Pix)
+	}
+	for seed := range uint64(100) {
+		h.Write(render(t, one, svgOf(200, 200, randomPicture(rand.New(rand.NewPCG(seed, 3)))), Picture{}).Pix)
+	}
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "5da0922cc30a1032c24f8dd7cb11b984dfada96280cc017b1c40d90b33df4ba4" {
+		t.Errorf("the hash of the pictures is %s on %s", got, runtime.GOARCH)
 	}
 }
 
