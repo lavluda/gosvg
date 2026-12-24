@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="300">
+<defs><pattern id="p" width="30" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><circle cx="15" cy="15" r="10" fill="#c60"/><path d="M0 15H30" stroke="#036"/></pattern>
+<radialGradient id="r" gradientUnits="userSpaceOnUse" cx="150" cy="200" r="120"><stop stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><mask id="m"><rect width="300" height="300" fill="url(#r)"/></mask>
+<marker id="a" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
+<rect x="10" y="10" width="280" height="130" fill="url(#p)"/><rect x="10" y="150" width="280" height="140" fill="#06a" mask="url(#m)"/><path d="M20 280L150 160L280 280" fill="none" stroke="#000" stroke-width="3" marker-mid="url(#a)" marker-end="url(#a)"/>
+<g style="mix-blend-mode:multiply"><ellipse cx="150" cy="140" rx="90" ry="50" fill="#fc0"/></g>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="150">
+<defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><filter id="s"><feDropShadow dx="3" dy="3" stdDeviation="2"/></filter><clipPath id="c"><text x="10" y="135" font-family="Noto Sans" font-size="50">CLIPPED</text></clipPath></defs>
+<text x="10" y="60" font-family="Noto Sans" font-size="50" fill="url(#g)" filter="url(#s)">Shadow</text>
+<rect width="320" height="150" fill="url(#g)" clip-path="url(#c)"/><text x="280" y="130" font-family="Noto Sans" font-size="20" transform="rotate(-70 280 130)" opacity="0.5">Rotated</text>
+</svg>

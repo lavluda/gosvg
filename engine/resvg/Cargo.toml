@@ -1,0 +1,25 @@
+# resvg 0.51.0 (git b923c756, crates/resvg) with the changes in CHANGES.md.
+[package]
+name = "resvg"
+version = "0.51.0"
+edition = "2024"
+description = "An SVG rendering library."
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/linebender/resvg"
+publish = false
+
+[dependencies]
+filtra = "0.1.0"
+gif = "0.14.1"
+image-webp = "0.2.4"
+log = "0.4"
+rgb = "0.8"
+svgtypes = "0.16.2"
+tiny-skia = { path = "../tiny-skia" }
+usvg = { version = "=0.51.0", default-features = false }
+zune-jpeg = "0.5.9"
+
+[features]
+default = ["raster-images", "text"]
+raster-images = []
+text = ["usvg/text"]

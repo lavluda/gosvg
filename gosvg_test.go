@@ -1,0 +1,232 @@
+package gosvg
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func svgOf(w, h int, body string) []byte {
+	return fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s</svg>`, w, h, body)
+}
+
+func newRenderer(t testing.TB, o Options) *Renderer {
+	r := New(o)
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return r
+}
+
+func render(t *testing.T, r *Renderer, svg []byte, p Picture) *image.NRGBA {
+	t.Helper()
+	raw, err := r.PNG(t.Context(), svg, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, ok := img.(*image.NRGBA)
+	if !ok {
+		t.Fatalf("the picture is a %T", img)
+	}
+	return out
+}
+
+func TestSizeAndColour(t *testing.T) {
+	r := newRenderer(t, Options{})
+	svg := svgOf(40, 20, `<path d="M0 0H20V20H0z" fill="#f00"/><path d="M20 0H30V20H20z" fill="#00f" opacity="0.5"/>`)
+	for _, white := range []bool{false, true} {
+		img := render(t, r, svg, Picture{DPI: 192, WhiteTransparent: white})
+		if got := img.Bounds().Size(); got != image.Pt(80, 40) {
+			t.Fatalf("size %v, want 80x40", got)
+		}
+		clear := color.NRGBA{}
+		if white {
+			clear = color.NRGBA{R: 255, G: 255, B: 255}
+		}
+		for x, want := range map[int]color.NRGBA{10: {R: 255, A: 255}, 50: {B: 255, A: 128}, 70: clear} {
+			if got := img.NRGBAAt(x, 30); got != want {
+				t.Errorf("white %v: pixel %d is %v, want %v", white, x, got, want)
+			}
+		}
+	}
+	if got := render(t, r, svg, Picture{}).Bounds().Size(); got != image.Pt(40, 20) {
+		t.Errorf("size without a resolution is %v, want 40x20", got)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	r := newRenderer(t, Options{})
+	for name, c := range map[string]struct {
+		svg  []byte
+		p    Picture
+		want string
+	}{
+		"empty":     {nil, Picture{}, "read svg"},
+		"not xml":   {[]byte("hello"), Picture{}, "read svg"},
+		"not utf-8": {[]byte("<svg>\xff</svg>"), Picture{}, "read svg"},
+		"two sizes": {svgOf(9, 9, ""), Picture{DPI: 96, Scale: 2}, "set only one"},
+		"width":     {svgOf(9, 9, ""), Picture{Width: -1}, "not valid"},
+		"crop":      {svgOf(9, 9, ""), Picture{Crop: image.Rect(5, 5, 10, 9)}, "not inside the picture of 9x9"},
+		"too large": {svgOf(9000, 9, ""), Picture{DPI: 600}, "more than 32767 pixels"},
+		"dpi":       {svgOf(9, 9, ""), Picture{DPI: -1}, "dpi -1 is not valid"},
+	} {
+		if _, err := r.PNG(t.Context(), c.svg, c.p); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want %q", name, err, c.want)
+		}
+	}
+	render(t, r, svgOf(9, 9, ""), Picture{}) // the renderer still works
+}
+
+func TestMemoryLimit(t *testing.T) {
+	r := newRenderer(t, Options{Workers: 1, MemoryLimit: 16 << 20})
+	// A tile filter needs the whole picture in memory.
+	tile := `<filter id="b"><feTile/></filter><circle cx="1500" cy="1500" r="1400" filter="url(#b)"/>`
+	if _, err := r.PNG(t.Context(), svgOf(3000, 3000, tile), Picture{}); err == nil {
+		t.Fatal("a picture larger than the memory limit has no error")
+	}
+	render(t, r, svgOf(9, 9, ""), Picture{})
+}
+
+func TestCancel(t *testing.T) {
+	r := newRenderer(t, Options{Workers: 1})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.PNG(ctx, svgOf(5000, 5000, ""), Picture{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v, want context.Canceled", err)
+	}
+	r.slots <- struct{}{} // the only worker is in use
+	ctx, cancel = context.WithTimeout(t.Context(), 1)
+	defer cancel()
+	if _, err := r.PNG(ctx, svgOf(9, 9, ""), Picture{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error %v, want context.DeadlineExceeded", err)
+	}
+	<-r.slots
+}
+
+// The engine is very slow with these dashes. The fuzz test found them.
+func TestCancelStopsTheEngine(t *testing.T) {
+	r := newRenderer(t, Options{Workers: 1})
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	svg := svgOf(100, 100, `<circle cy="240" r="70215" fill="none" stroke="#222" stroke-dasharray="7,5"/>`)
+	if _, err := r.PNG(ctx, svg, Picture{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error %v, want context.DeadlineExceeded", err)
+	}
+	render(t, r, svgOf(9, 9, ""), Picture{})
+}
+
+func TestTrustedMakesTheSamePicture(t *testing.T) {
+	svg, err := os.ReadFile("testdata/svg/sample.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := render(t, newRenderer(t, Options{}), svg, Picture{})
+	trusted := newRenderer(t, Options{Trusted: true})
+	b := render(t, trusted, svg, Picture{})
+	if !trusted.o.Trusted {
+		t.Error("the option is lost")
+	}
+	if !bytes.Equal(a.Pix, b.Pix) {
+		t.Error("the pictures are different")
+	}
+}
+
+func TestManyGoroutines(t *testing.T) {
+	r := newRenderer(t, Options{Workers: 2})
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Go(func() {
+			raw, err := r.PNG(t.Context(), svgOf(1000, 1500, fmt.Sprintf(`<path d="M0 0H1000V1500H0z" fill="rgb(%d,0,0)"/>`, i)), Picture{})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if got, want := color.NRGBAModel.Convert(img.At(500, 1400)), (color.NRGBA{R: uint8(i), A: 255}); got != want {
+				t.Errorf("picture %d has the colour %v", i, got)
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(r.idle); n > 2 {
+		t.Errorf("%d engines for 2 workers", n)
+	}
+}
+
+func TestClose(t *testing.T) {
+	r := New(Options{})
+	render(t, r, svgOf(9, 9, ""), Picture{})
+	for range 2 {
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.PNG(t.Context(), svgOf(9, 9, ""), Picture{}); !errors.Is(err, ErrClosed) {
+		t.Errorf("error %v, want ErrClosed", err)
+	}
+}
+
+// Each input gives a PNG or an error, and the renderer works after it.
+func FuzzRender(f *testing.F) {
+	files, err := filepath.Glob("testdata/svg/*.svg")
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, name := range files {
+		f.Add(readFile(f, name))
+	}
+	f.Add(svgOf(20, 20, `<g transform="rotate(30)" opacity="0.5"><circle cx="9" cy="9" r="8" stroke="red" stroke-dasharray="3 1"/></g>`))
+	f.Add([]byte(`<!DOCTYPE svg [<!ENTITY a "&#60;g/>">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">&a;</svg>`))
+	f.Add([]byte("\x1f\x8b\x08\x00"))
+	r := newRenderer(f, Options{Workers: 1, MemoryLimit: 64 << 20, MaxPixels: 1 << 20, MaxSVG: 1 << 20, Fonts: testFonts()})
+	ok := svgOf(4, 4, `<path d="M0 0H4V4H0z"/>`)
+	f.Fuzz(func(t *testing.T, svg []byte) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if raw, err := r.PNG(ctx, svg, Picture{DPI: 24}); err == nil {
+			if _, err := png.DecodeConfig(bytes.NewReader(raw)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.PNG(t.Context(), ok, Picture{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func BenchmarkRender(b *testing.B) {
+	svg, err := os.ReadFile("testdata/svg/sample.svg")
+	if err != nil {
+		b.Fatal(err)
+	}
+	r := newRenderer(b, Options{Trusted: true})
+	for _, dpi := range []float64{96, 288, 576} {
+		b.Run(fmt.Sprint(dpi), func(b *testing.B) {
+			for b.Loop() {
+				if _, err := r.PNG(b.Context(), svg, Picture{DPI: dpi}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
