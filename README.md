@@ -1,12 +1,31 @@
 # gosvg
 
-Draws an SVG as a PNG, a JPEG or an `image.Image` in Go. No cgo, no other program.
+[![CI](https://github.com/lavluda/gosvg/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/lavluda/gosvg/actions/workflows/test.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/lavluda/gosvg.svg)](https://pkg.go.dev/github.com/lavluda/gosvg)
+[![Version](https://img.shields.io/github/v/tag/lavluda/gosvg?label=version&sort=semver)](https://github.com/lavluda/gosvg/tags)
+[![Go version](https://img.shields.io/github/go-mod/go-version/lavluda/gosvg)](https://github.com/lavluda/gosvg/blob/main/go.mod)
+[![License](https://img.shields.io/github/license/lavluda/gosvg)](https://github.com/lavluda/gosvg/blob/main/LICENSE)
+[![Open issues](https://img.shields.io/github/issues/lavluda/gosvg)](https://github.com/lavluda/gosvg/issues)
+
+**Draw an SVG as a PNG, a JPEG or an `image.Image` in Go. No cgo, no other program.**
+
+[Install](#install) · [Quick start](#quick-start) · [Size and look](#size-and-look) · [Text](#text) · [Images](#images) · [Limits](#limits) · [Not supported](#not-supported) · [License](#license)
 
 The renderer is [resvg](https://github.com/linebender/resvg) 0.51, compiled to
 WebAssembly with SIMD and run by [wazero](https://github.com/tetratelabs/wazero).
 It draws static SVG 1.1 and most of SVG 2: text, images, filters, masks, patterns.
 It draws a picture in horizontal bands, many at the same time. So a picture of
 7500 x 7500 pixels uses all processors, and about 330 MB of memory with 4 workers.
+
+## Install
+
+```sh
+go get github.com/lavluda/gosvg
+```
+
+Requires Go 1.27 or later.
+
+## Quick start
 
 ```go
 r := gosvg.New(gosvg.Options{}) // one for the program, for all goroutines
@@ -118,10 +137,13 @@ go test -run xxx -fuzz FuzzRender -fuzztime 1m
 go test -run xxx -fuzz FuzzBands -fuzztime 1m
 ```
 
-## Licence
+## Contributing
 
-MIT. `engine.wasm` contains Rust crates under permissive licences: see
+Bug reports and pull requests are welcome. For a large change, please
+[open an issue](https://github.com/lavluda/gosvg/issues) first. Run `go test ./...` before you send a pull request.
+
+## License
+
+[MIT](https://github.com/lavluda/gosvg/blob/main/LICENSE). `engine.wasm` contains Rust crates under permissive licences: see
 `THIRD_PARTY_LICENSES`. wazero has the Apache-2.0 licence. The test fonts are subsets of
 Noto Sans under the SIL Open Font License: see `testdata/fonts/OFL.txt`.
-
-Requires Go 1.27 or later.
