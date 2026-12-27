@@ -97,7 +97,7 @@ func (r *Renderer) Size(ctx context.Context, svg []byte, p Picture) (image.Point
 		return image.Point{}, err
 	}
 	defer r.active.Done()
-	r.release(in)
+	r.release(ctx, in)
 	return image.Pt(j.w, j.h), nil
 }
 
@@ -214,7 +214,7 @@ func (r *Renderer) begin(ctx context.Context, svg []byte, p Picture) (_ *job, _ 
 	}
 	defer func() {
 		if err != nil {
-			r.release(in)
+			r.release(ctx, in)
 		}
 	}()
 	w, h, err := in.size(ctx)
@@ -264,7 +264,7 @@ func (r *Renderer) draw(ctx context.Context, svg []byte, p Picture, out output) 
 			in, err := r.open(ctx, r.engine, j)
 			if err == nil {
 				err = j.work(ctx, in, out)
-				r.release(in)
+				r.release(ctx, in)
 			}
 			if err != nil {
 				cancel(err)
@@ -274,7 +274,7 @@ func (r *Renderer) draw(ctx context.Context, svg []byte, p Picture, out output) 
 	if err := j.work(ctx, first, out); err != nil {
 		cancel(err)
 	}
-	r.release(first)
+	r.release(ctx, first)
 	stopWaiting() // no band is left, so a helper without a worker is not needed
 	helpers.Wait()
 	return j.part.Size(), context.Cause(ctx)
@@ -311,7 +311,8 @@ func (r *Renderer) unpack(svg []byte) ([]byte, error) {
 	if bytes.HasPrefix(svg, []byte{0x1f, 0x8b}) {
 		z, err := gzip.NewReader(bytes.NewReader(svg))
 		if err == nil {
-			svg, err = io.ReadAll(io.LimitReader(z, r.o.MaxSVG+1))
+			// One byte more shows that the SVG is too large. For the largest int64, the sum is negative.
+			svg, err = io.ReadAll(io.LimitReader(z, max(r.o.MaxSVG, r.o.MaxSVG+1)))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("gosvg: unpack svgz: %w", err)

@@ -105,6 +105,9 @@ Some small SVG files keep a renderer busy for a very long time. Do not set
 `Trusted` for them, and give each call a context with a timeout. The engine has no
 access to files or to the network.
 
+The SVG also sets the size of the picture. `Image` and `JPEG` need 4 bytes for each pixel, which is up to 4 GB.
+Set `Width` and `Height`, or call `Size` first.
+
 ## Exactness
 
 The number of bands and the processor (amd64 or arm64) do not change the picture,
