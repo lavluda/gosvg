@@ -131,6 +131,31 @@ func TestCancelStopsTheEngine(t *testing.T) {
 	render(t, r, svgOf(9, 9, ""), Picture{})
 }
 
+// wazero watches the context in another goroutine, and can close the module just after the last call returned.
+func TestCancelledWorkerIsNotUsedAgain(t *testing.T) {
+	r := newRenderer(t, Options{Workers: 1})
+	e, err := r.start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.active.Done()
+	if err := r.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	in, err := r.open(ctx, e, &job{r: r, svg: svgOf(9, 9, "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	r.release(ctx, in)
+	if len(r.idle) != 0 {
+		t.Error("the next picture gets a worker that can be closed")
+	}
+	render(t, r, svgOf(9, 9, ""), Picture{})
+}
+
 func TestTrustedMakesTheSamePicture(t *testing.T) {
 	svg, err := os.ReadFile("testdata/svg/sample.svg")
 	if err != nil {

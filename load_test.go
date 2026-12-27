@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -109,6 +110,21 @@ func TestImageFunction(t *testing.T) {
 	}
 }
 
+// With Trusted, the engine does not see the end of the context, so the error of the function must not hide the cause.
+func TestImageFunctionAndCancel(t *testing.T) {
+	cause := errors.New("cause")
+	for _, trusted := range []bool{false, true} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		r := newRenderer(t, Options{Trusted: trusted, Image: func(ctx context.Context, _ string) ([]byte, error) {
+			cancel(cause)
+			return nil, ctx.Err()
+		}})
+		if _, err := r.PNG(ctx, svgOf(9, 9, `<image href="a.png"/>`), Picture{}); !errors.Is(err, cause) {
+			t.Errorf("trusted %v: error %v, want the cause", trusted, err)
+		}
+	}
+}
+
 // pngHeader is a small file that says it has w x h pixels.
 func pngHeader(w, h int) string {
 	raw := new(bytes.Buffer)
@@ -142,6 +158,10 @@ func TestHostileInput(t *testing.T) {
 	}
 	if _, err := r.PNG(t.Context(), zip(svgOf(9, 9, "")), Picture{}); err != nil {
 		t.Errorf("svgz: %v", err)
+	}
+	unlimited := newRenderer(t, Options{MaxSVG: math.MaxInt64})
+	if _, err := unlimited.PNG(t.Context(), zip(svgOf(9, 9, "")), Picture{}); err != nil {
+		t.Errorf("svgz without a limit: %v", err)
 	}
 	for name, c := range map[string]struct {
 		svg  []byte
